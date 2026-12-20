@@ -1,0 +1,25 @@
+{
+  "format": "oberon.bar/1",
+  "promises": [
+    { "id": "CRC32", "statement": "Gives the standard CRC-32, however the bytes are divided between calls.",
+      "clients": ["self"], "faults": ["polynomial", "carry"] },
+    { "id": "ADLER32", "statement": "Gives the standard Adler-32, however the bytes are divided between calls.",
+      "clients": ["self"], "faults": ["adler"] },
+    { "id": "REFUSE", "statement": "Refuses a range outside the array and changes neither the state nor the result.",
+      "clients": ["self"], "faults": ["bad"] }
+  ],
+  "clients": [
+    { "id": "self", "package": "tests", "profiles": ["debug", "optimized", "heap-free", "debug-heap-free"] }
+  ],
+  "faults": [
+    { "id": "polynomial", "file": "src/Hash/CRC32.ob", "client": "self",
+      "old": "0EDB88320H", "new": "0EDB88321H", "caught": {"exit": 41} },
+    { "id": "carry", "file": "src/Hash/CRC32.ob", "client": "self",
+      "old": "crc := Mask - s.checksum;", "new": "crc := Mask;", "caught": {"at": "ASSERT((C.Value(c) = crc) & (A.Value(a) = adler));"} },
+    { "id": "adler", "file": "src/Hash/Adler32.ob", "client": "self",
+      "old": "65521", "new": "65519", "caught": {"exit": 42} },
+    { "id": "bad", "file": "src/Hash/CRC32.ob", "client": "self",
+      "old": "IF ok THEN value := Value(s) END", "new": "IF ok THEN value := Value(s) ELSE value := 0 END", "caught": {"exit": 43} }
+  ],
+  "example": { "package": "examples", "main": "examples/Main.ob", "profile": "heap-free" }
+}

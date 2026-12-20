@@ -1,0 +1,10 @@
+[package]
+name = "@oberon/hash"
+version = "0.1.0"
+dialect = "oberon/07z"
+encoding = "source/utf8"
+description = "Streaming CRC-32 and Adler-32 checksums over bounded byte ranges."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+files = ["src/**", "README.md", "LICENSE"]

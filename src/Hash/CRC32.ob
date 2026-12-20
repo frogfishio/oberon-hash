@@ -1,0 +1,44 @@
+MODULE Hash.CRC32;
+
+(* CRC-32/ISO-HDLC. Store the complemented remainder so a fresh state
+   already yields the empty checksum. Every shift operand is nonnegative. *)
+CONST Mask = 0FFFFFFFFH; Polynomial = 0EDB88320H;
+TYPE State* = RECORD checksum: INTEGER END;
+
+PROCEDURE Reset*(VAR s: State);
+BEGIN s.checksum := 0
+END Reset;
+
+PROCEDURE Update*(VAR s: State; src: ARRAY OF BYTE; start, count: INTEGER): BOOLEAN;
+VAR ok: BOOLEAN; crc, i, bit: INTEGER;
+BEGIN
+  ok := (start >= 0) & (start <= LEN(src)) & (count >= 0) & (count <= LEN(src) - start);
+  IF ok THEN
+    crc := Mask - s.checksum;
+    i := start;
+    WHILE i < start + count DO
+      crc := ORD(BITS(crc) / BITS(src[i]));
+      FOR bit := 0 TO 7 DO
+        IF ODD(crc) THEN crc := ORD(BITS(ASR(crc, 1)) / BITS(Polynomial))
+        ELSE crc := ASR(crc, 1)
+        END
+      END;
+      INC(i)
+    END;
+    s.checksum := Mask - crc
+  END
+RETURN ok
+END Update;
+
+PROCEDURE Value*(s: State): INTEGER;
+RETURN s.checksum
+END Value;
+
+PROCEDURE Checksum*(src: ARRAY OF BYTE; start, count: INTEGER; VAR value: INTEGER): BOOLEAN;
+VAR s: State; ok: BOOLEAN;
+BEGIN
+  ok := Update(s, src, start, count);
+  IF ok THEN value := Value(s) END
+RETURN ok
+END Checksum;
+END Hash.CRC32.

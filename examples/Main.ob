@@ -1,0 +1,24 @@
+MODULE Main;
+IMPORT C := Hash.CRC32, A := Hash.Adler32;
+
+PROCEDURE main(): INTEGER;
+VAR data: ARRAY 9 OF BYTE; scratch: ARRAY 4 OF BYTE;
+    c: C.State; a: A.State; crc, adler, i, pos, n, status: INTEGER;
+BEGIN
+  status := 0;
+  FOR i := 0 TO 8 DO data[i] := 49 + i END;
+  IF ~C.Checksum(data, 0, 9, crc) OR ~A.Checksum(data, 0, 9, adler) THEN status := 1 END;
+  C.Reset(c); A.Reset(a); pos := 0;
+  WHILE pos < LEN(data) DO
+    n := LEN(scratch); IF n > LEN(data) - pos THEN n := LEN(data) - pos END;
+    FOR i := 0 TO n - 1 DO scratch[i] := data[pos + i] END;
+    IF ~C.Update(c, scratch, 0, n) OR ~A.Update(a, scratch, 0, n) THEN status := 2 END;
+    (* Reuse the input buffer immediately after each update. *)
+    FOR i := 0 TO LEN(scratch) - 1 DO scratch[i] := 0 END;
+    INC(pos, n)
+  END;
+  IF (crc # 0CBF43926H) OR (adler # 091E01DEH) OR
+     (C.Value(c) # crc) OR (A.Value(a) # adler) THEN status := 3 END;
+  RETURN status
+END main;
+END Main.

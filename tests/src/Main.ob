@@ -1,0 +1,130 @@
+MODULE Main;
+IMPORT C := Hash.CRC32, A := Hash.Adler32;
+
+PROCEDURE Verify(src: ARRAY OF BYTE; start, count, crc, adler: INTEGER);
+VAR c: C.State; a: A.State; value, step, i, n: INTEGER;
+BEGIN
+  ASSERT((C.Value(c) = 0) & (A.Value(a) = 1));
+  ASSERT(C.Checksum(src, start, count, value) & (value = crc));
+  ASSERT(A.Checksum(src, start, count, value) & (value = adler));
+  step := 1;
+  WHILE step <= count + 1 DO
+    C.Reset(c); A.Reset(a); i := 0;
+    WHILE i < count DO
+      n := step; IF n > count - i THEN n := count - i END;
+      ASSERT(C.Update(c, src, start + i, n));
+      ASSERT(A.Update(a, src, start + i, n));
+      INC(i, n)
+    END;
+    ASSERT(C.Update(c, src, start + count, 0));
+    ASSERT(A.Update(a, src, start + count, 0));
+    ASSERT((C.Value(c) = crc) & (A.Value(a) = adler));
+    step := step * 2
+  END
+END Verify;
+
+PROCEDURE Bad(src: ARRAY OF BYTE; start, count: INTEGER);
+VAR c: C.State; a: A.State; value: INTEGER;
+BEGIN
+  ASSERT(C.Update(c, src, 1, 4) & A.Update(a, src, 1, 4));
+  ASSERT(~C.Update(c, src, start, count) & ~A.Update(a, src, start, count));
+  ASSERT((C.Value(c) = 09BE3E0A3H) & (A.Value(a) = 01F800CBH));
+  value := -19;
+  ASSERT(~C.Checksum(src, start, count, value) & (value = -19));
+  ASSERT(~A.Checksum(src, start, count, value) & (value = -19));
+  ASSERT(C.Update(c, src, 5, 5) & A.Update(a, src, 5, 5));
+  ASSERT((C.Value(c) = 0CBF43926H) & (A.Value(a) = 091E01DEH));
+  ASSERT(C.Checksum(src, 1, 9, value) & (value = 0CBF43926H));
+  ASSERT(A.Checksum(src, 1, 9, value) & (value = 091E01DEH))
+END Bad;
+
+PROCEDURE Digits;
+VAR src: ARRAY 11 OF BYTE; i, mask, first: INTEGER;
+    c, c2: C.State; a, a2: A.State;
+BEGIN
+  src[0] := 255; src[10] := 128;
+  FOR i := 1 TO 9 DO src[i] := 48 + i END;
+  Verify(src, 11, 0, 0, 1);
+  Verify(src, 1, 9, 0CBF43926H, 091E01DEH);
+  FOR mask := 0 TO 255 DO
+    C.Reset(c); A.Reset(a); first := 1;
+    FOR i := 1 TO 9 DO
+      IF (i = 9) OR ODD(ASR(mask, i - 1)) THEN
+        ASSERT(C.Update(c, src, first, i - first + 1));
+        ASSERT(A.Update(a, src, first, i - first + 1)); first := i + 1
+      END
+    END;
+    ASSERT((C.Value(c) = 0CBF43926H) & (A.Value(a) = 091E01DEH))
+  END;
+  c2 := c; a2 := a; C.Reset(c); A.Reset(a);
+  src[1] := 48;
+  ASSERT(C.Update(c2, src, 1, 1) & A.Update(a2, src, 1, 1));
+  ASSERT((C.Value(c2) = 0261DAEE5H) & (A.Value(a2) = 0B2C020EH));
+  ASSERT((C.Value(c) = 0) & (A.Value(a) = 1));
+  src[1] := 49;
+  Bad(src, -1, 0); Bad(src, 0, -1); Bad(src, 12, 0); Bad(src, 11, 1);
+  Bad(src, 1, 9223372036854775807); Bad(src, 9223372036854775807, 1);
+  Bad(src, ORD({63}), 1); Bad(src, 0, ORD({63})); Bad(src, 1, 11)
+END Digits;
+
+PROCEDURE Branch(n, crc, adler, cx, ax, cy, ay: INTEGER);
+VAR src: ARRAY 9 OF BYTE; c, x, y: C.State; a, u, v: A.State; i: INTEGER;
+BEGIN
+  FOR i := 0 TO n - 1 DO src[i] := 49 + i END;
+  ASSERT(C.Update(c, src, 0, n) & A.Update(a, src, 0, n));
+  ASSERT((C.Value(c) = crc) & (C.Value(c) = crc));
+  ASSERT((A.Value(a) = adler) & (A.Value(a) = adler));
+  ASSERT(C.Update(c, src, 9, 0) & A.Update(a, src, 9, 0));
+  x := c; y := c; u := a; v := a;
+  FOR i := 0 TO n - 1 DO src[i] := 0 END;
+  src[4] := 88;
+  ASSERT(C.Update(x, src, 4, 1) & A.Update(u, src, 4, 1));
+  src[4] := 89;
+  ASSERT(C.Update(y, src, 4, 1) & A.Update(v, src, 4, 1));
+  ASSERT((C.Value(x) = cx) & (A.Value(u) = ax));
+  ASSERT((C.Value(y) = cy) & (A.Value(v) = ay));
+  ASSERT((C.Value(c) = crc) & (A.Value(a) = adler))
+END Branch;
+
+PROCEDURE main(): INTEGER;
+VAR data: ARRAY 8192 OF BYTE; guarded: ARRAY 258 OF BYTE; i, value, status, n: INTEGER; c: C.State; a: A.State;
+BEGIN
+  FOR i := 0 TO 8 DO data[i] := 49 + i END;
+  value := -19;
+  status := 0;
+  IF C.Checksum(data, -1, 0, value) OR (value # -19) THEN status := 43 END;
+  IF ~C.Checksum(data, 0, 9, value) OR (value # 0CBF43926H) THEN status := 41 END;
+  FOR i := 0 TO 8191 DO data[i] := 255 END;
+  IF ~A.Checksum(data, 0, 8192, value) OR (value # 0F4A3E1D2H) THEN status := 42 END;
+  IF status = 0 THEN
+    Digits;
+    (* zlib pairs for each prefix alone, with X and with Y. *)
+    Branch(0, 000000000H, 000000001H, 0B7B2364BH, 000590059H, 0C0B506DDH, 0005A005AH);
+    Branch(1, 083DCEFB7H, 000320032H, 0E234CC8BH, 000BC008AH, 09533FC1DH, 000BD008BH);
+    Branch(2, 04F5344CDH, 000960064H, 05228DB02H, 0015200BCH, 0252FEB94H, 0015300BDH);
+    Branch(3, 0884863D2H, 0012D0097H, 0DFE7CDD0H, 0021C00EFH, 0A8E0FD46H, 0021D00F0H);
+    Branch(4, 09BE3E0A3H, 001F800CBH, 0F8F627F9H, 0031B0123H, 08FF1176FH, 0031C0124H);
+    Branch(5, 0CBF53A1CH, 002F80100H, 0A3789F3EH, 004500158H, 0D47FAFA8H, 004510159H);
+    Branch(6, 00972D361H, 0042E0136H, 08D0E1556H, 005BC018EH, 0FA0925C0H, 005BD018FH);
+    Branch(7, 05003699FH, 0059B016DH, 0D752BBF7H, 0076001C5H, 0A0558B61H, 0076101C6H);
+    Branch(8, 09AE0DAAFH, 0074001A5H, 0F14168E8H, 0093D01FDH, 08646587EH, 0093E01FEH);
+    Branch(9, 0CBF43926H, 0091E01DEH, 06574478FH, 00B540236H, 012737719H, 00B550237H);
+    guarded[0] := 255; guarded[257] := 128;
+    FOR i := 0 TO 255 DO guarded[i + 1] := i END;
+    Verify(guarded, 1, 256, 029058C73H, 0ADF67F81H);
+    FOR i := 0 TO 4095 DO data[i] := i MOD 256 END;
+    Verify(data, 0, 256, 029058C73H, 0ADF67F81H);
+    Verify(data, 0, 4096, 0A2912082H, 060AEF86AH);
+    FOR i := 0 TO 8191 DO data[i] := 255 END;
+    Verify(data, 0, 8192, 0B4293435H, 0F4A3E1D2H);
+    i := 0;
+    WHILE i < LEN(data) DO
+      n := 1 + (i MOD 271);
+      IF n > LEN(data) - i THEN n := LEN(data) - i END;
+      ASSERT(C.Update(c, data, i, n) & A.Update(a, data, i, n));
+      INC(i, n)
+    END;
+    ASSERT((C.Value(c) = 0B4293435H) & (A.Value(a) = 0F4A3E1D2H))
+  END
+RETURN status END main;
+END Main.

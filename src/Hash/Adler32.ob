@@ -1,0 +1,39 @@
+MODULE Hash.Adler32;
+
+(* Store a-1 so a fresh state starts at (1,0). Both sums stay below
+   Base after each byte and need at most one subtraction each. *)
+CONST Base = 65521;
+TYPE State* = RECORD delta, b: INTEGER END;
+
+PROCEDURE Reset*(VAR s: State);
+BEGIN s.delta := 0; s.b := 0
+END Reset;
+
+PROCEDURE Update*(VAR s: State; src: ARRAY OF BYTE; start, count: INTEGER): BOOLEAN;
+VAR ok: BOOLEAN; a, b, i: INTEGER;
+BEGIN
+  ok := (start >= 0) & (start <= LEN(src)) & (count >= 0) & (count <= LEN(src) - start);
+  IF ok THEN
+    a := s.delta + 1; b := s.b; i := start;
+    WHILE i < start + count DO
+      INC(a, src[i]); IF a >= Base THEN DEC(a, Base) END;
+      INC(b, a); IF b >= Base THEN DEC(b, Base) END;
+      INC(i)
+    END;
+    s.delta := a - 1; s.b := b
+  END
+RETURN ok
+END Update;
+
+PROCEDURE Value*(s: State): INTEGER;
+RETURN s.b * 65536 + (s.delta + 1)
+END Value;
+
+PROCEDURE Checksum*(src: ARRAY OF BYTE; start, count: INTEGER; VAR value: INTEGER): BOOLEAN;
+VAR s: State; ok: BOOLEAN;
+BEGIN
+  ok := Update(s, src, start, count);
+  IF ok THEN value := Value(s) END
+RETURN ok
+END Checksum;
+END Hash.Adler32.
