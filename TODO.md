@@ -32,7 +32,7 @@ PROCEDURE WriteBE*(s: State; VAR dst: ARRAY OF BYTE; start: INTEGER): BOOLEAN;
 
 ## Acceptance
 
-- [x] Verify the existing client, expanded checks, runner parity and isolated installation on published build 371. See [qualification](QUALIFICATION.md).
+- [x] Verify the existing client, expanded checks, runner parity and isolated installation on published build 371.
 - [x] Use the approved published build 371 as the downstream baseline; one compiler suffices.
 - [x] Apply the approved MIT license.
 - [x] Coordinate the shared runner switch and archive the previous tests/check.py after selection and failure checks.
