@@ -1,0 +1,48 @@
+(*! Do you have BYTES, or a STRING? This is the module: Managed.CRC32(Text.Encode(text)). For an ARRAY OF BYTE, or for a file that
+    you read in pieces into one, take Hash.CRC32 or Hash.Adler32. *)
+(** CRC-32 and Adler-32 of values of type BYTES. The results are the same as those of Hash.CRC32 and Hash.Adler32.
+
+    BYTES need a heap, so a program with `--heap none` cannot use this module, but it can use the other two. *)
+MODULE Hash.Managed;
+IMPORT I := Hash.Internal, C := Hash.CRC32, A := Hash.Adler32;
+
+(** Add all bytes of `data` to a State of Hash.CRC32. Its Value then gives the checksum. *)
+PROCEDURE UpdateCRC32*(VAR s: C.State; data: BYTES);
+VAR crc, i, stop: INTEGER;
+BEGIN
+  crc := I.Mask - C.Value(s); i := 0; stop := LEN(data);
+  WHILE stop - i >= I.Together DO
+    crc := I.Eight(crc, data[i] + data[i + 1] * 100H + data[i + 2] * 10000H + data[i + 3] * 1000000H,
+                       data[i + 4], data[i + 5], data[i + 6], data[i + 7]);
+    INC(i, I.Together)
+  END;
+  WHILE i < stop DO crc := I.One(crc, data[i]); INC(i) END;
+  ASSERT(C.Resume(s, I.Mask - crc))
+END UpdateCRC32;
+
+(** Add all bytes of `data` to a State of Hash.Adler32. Its Value then gives the checksum. *)
+PROCEDURE UpdateAdler32*(VAR s: A.State; data: BYTES);
+VAR a, b, i: INTEGER;
+BEGIN
+  i := A.Value(s); a := i MOD 65536; b := i DIV 65536;
+  FOR i := 0 TO LEN(data) - 1 DO                  (* as in Hash.Adler32 *)
+    INC(a, data[i]); IF a >= I.Base THEN DEC(a, I.Base) END;
+    INC(b, a); IF b >= I.Base THEN DEC(b, I.Base) END
+  END;
+  ASSERT(A.Resume(s, b * 65536 + a))
+END UpdateAdler32;
+
+(** The CRC-32 of all bytes of `data`, as a number from 0 to 4294967295. It is 0 for no bytes. It finds accidental changes only. *)
+PROCEDURE CRC32*(data: BYTES): INTEGER;
+VAR s: C.State;
+BEGIN UpdateCRC32(s, data)
+RETURN C.Value(s)
+END CRC32;
+
+(** The Adler-32 of all bytes of `data`, as a number from 0 to 4294967295. It is 1 for no bytes. It finds accidental changes only. *)
+PROCEDURE Adler32*(data: BYTES): INTEGER;
+VAR s: A.State;
+BEGIN UpdateAdler32(s, data)
+RETURN A.Value(s)
+END Adler32;
+END Hash.Managed.

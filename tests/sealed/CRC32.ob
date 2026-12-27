@@ -1,0 +1,10 @@
+MODULE Main;
+(* The compiler must refuse this: nobody but Hash.CRC32 writes into a State. *)
+IMPORT Hash.CRC32;
+
+PROCEDURE main(): INTEGER;
+VAR s: CRC32.State;
+BEGIN s.checksum := -5
+RETURN 0
+END main;
+END Main.

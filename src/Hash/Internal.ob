@@ -1,0 +1,54 @@
+(** Internal: the arithmetic that Hash.CRC32, Hash.Adler32 and Hash.Managed share. Programs use those. This module may change in any
+    version. *)
+MODULE Hash.Internal;
+
+CONST
+  Together* = 8;   (* bytes of CRC-32 at a time. LIMITS.md#tables-of-crc32 *)
+  Mask* = 0FFFFFFFFH;   (* LIMITS.md#fixed-by-the-standard *)
+  Polynomial = 0EDB88320H;
+  Base* = 65521;   (* for Adler-32, the largest prime below 65536. LIMITS.md#fixed-by-the-standard *)
+
+(* table[k, b]: the byte b followed by k zero bytes. Filled once, before main.
+   All numbers for CRC-32 are below 100000000H, so no shift meets a negative one. *)
+VAR table: ARRAY
+      Together,
+      256      (* LIMITS.md#fixed-by-the-standard *)
+    OF INTEGER;
+
+PROCEDURE Xor(a, b: INTEGER): INTEGER;
+RETURN ORD(BITS(a) / BITS(b))
+END Xor;
+
+(** The CRC-32 register after one more byte. *)
+PROCEDURE One*(crc: INTEGER; byte: BYTE): INTEGER;
+RETURN Xor(table[0, Xor(crc, byte) MOD 256], crc DIV 256)
+END One;
+
+(** The CRC-32 register after eight more bytes: the number of the first four, lowest byte first, and then the others. *)
+PROCEDURE Eight*(crc, four: INTEGER; b4, b5, b6, b7: BYTE): INTEGER;
+VAR low: INTEGER;
+BEGIN low := Xor(crc, four)
+RETURN Xor(Xor(Xor(table[7, low MOD 256], table[6, low DIV 100H MOD 256]),
+               Xor(table[5, low DIV 10000H MOD 256], table[4, low DIV 1000000H])),
+           Xor(Xor(table[3, b4], table[2, b5]), Xor(table[1, b6], table[0, b7])))
+END Eight;
+
+PROCEDURE Fill;
+VAR b, bit, k, crc: INTEGER;
+BEGIN
+  FOR b := 0 TO LEN(table[0]) - 1 DO
+    crc := b;
+    FOR bit := 0 TO 7 DO   (* LIMITS.md#fixed-by-the-standard *)
+      IF ODD(crc) THEN crc := Xor(crc DIV 2, Polynomial) ELSE crc := crc DIV 2 END
+    END;
+    table[0, b] := crc
+  END;
+  FOR k := 1 TO LEN(table) - 1 DO
+    FOR b := 0 TO LEN(table[0]) - 1 DO
+      crc := table[k - 1, b]; table[k, b] := Xor(crc DIV 256, table[0, crc MOD 256])
+    END
+  END
+END Fill;
+
+BEGIN Fill
+END Hash.Internal.

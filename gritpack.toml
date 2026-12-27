@@ -1,0 +1,11 @@
+[package]
+name = "@oberon/hash"
+version = "1.0.0"
+dialect = "oberon/07z"
+encoding = "source/utf8"
+description = "CRC-32 and Adler-32, the checksums of ZIP, gzip, PNG and zlib, for whole values and for data in pieces."
+keywords = ["oberon", "oberon-07z", "crc32", "crc-32", "adler-32", "checksum", "hash"]
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+files = ["src/**", "README.md", "LIMITS.md", "CHANGELOG.md", "LICENSE"]

@@ -1,0 +1,30 @@
+MODULE Reference;
+(* Both sums straight from their definitions, sharing nothing with the library. *)
+
+(* The remainder of a division of polynomials: the bits of the message, lowest bit of each byte first, and 32 zero bits.
+   The first 32 bits of all that are turned round, and so is the remainder. Its first bit is the lowest of the result. *)
+PROCEDURE CRC32*(data: ARRAY OF BYTE; start, count: INTEGER): INTEGER;
+CONST Divisor = 104C11DB7H;
+VAR i, bit, next, rest, result: INTEGER;
+BEGIN
+  rest := 0;
+  FOR i := 0 TO 8 * count + 31 DO
+    next := 0; IF i < 8 * count THEN next := ORD(i MOD 8 IN BITS(data[start + i DIV 8])) END;
+    IF i < 32 THEN next := 1 - next END;
+    rest := 2 * rest + next;
+    IF rest >= 100000000H THEN rest := ORD(BITS(rest) / BITS(Divisor)) END
+  END;
+  result := 0;
+  FOR bit := 0 TO 31 DO result := 2 * result + 1 - rest MOD 2; rest := rest DIV 2 END
+RETURN result
+END CRC32;
+
+(* The first sum counts each byte once, the second as often as there are bytes from it to the end. *)
+PROCEDURE Adler32*(data: ARRAY OF BYTE; start, count: INTEGER): INTEGER;
+VAR i, sum, weighted: INTEGER;
+BEGIN
+  sum := 1; weighted := count;
+  FOR i := 0 TO count - 1 DO INC(sum, data[start + i]); INC(weighted, (count - i) * data[start + i]) END
+RETURN weighted MOD 65521 * 65536 + sum MOD 65521
+END Adler32;
+END Reference.

@@ -1,0 +1,39 @@
+MODULE Main;
+(* The CRC-32 of a text, and that of a file read in pieces. *)
+IMPORT CRC32 := Hash.CRC32, IO, IO.Console, IO.Files, Process, Text, Text.Fmt;
+
+PROCEDURE SumFile(path: STRING; VAR sum: INTEGER): INTEGER;
+VAR f: Files.File; s: CRC32.State; piece: ARRAY 65536 OF BYTE; n, status: INTEGER;
+BEGIN
+  status := Files.OpenRead(f, path);
+  IF status = IO.Ok THEN
+    REPEAT
+      status := Files.ReadSome(f, piece, 0, LEN(piece), n);
+      IF status = IO.Ok THEN ASSERT(CRC32.Update(s, piece, 0, n)) END
+    UNTIL status # IO.Ok;
+    ASSERT(Files.Close(f) = IO.Ok)
+  END;
+  IF status = IO.End THEN sum := CRC32.Value(s); status := IO.Ok END
+RETURN status
+END SumFile;
+
+(* Always eight digits, with zeros in front. *)
+PROCEDURE Digits(sum: INTEGER): STRING;
+VAR style: Fmt.Style; text: STRING;
+BEGIN
+  Fmt.Default(style); style.width := 8; style.fill := "0";
+  ASSERT(Fmt.Int(sum, 16, style, text) = Fmt.Ok)
+RETURN text
+END Digits;
+
+PROCEDURE main(): INTEGER;
+VAR path: STRING; sum: INTEGER;
+BEGIN
+  ASSERT(Console.PrintLine(Digits(CRC32.Of("123456789"::bytes))) = IO.Ok);
+  IF Process.Argument(0, path) = Process.Ok THEN
+    IF SumFile(path, sum) = IO.Ok THEN ASSERT(Console.PrintLine(Digits(sum)) = IO.Ok)
+    ELSE ASSERT(Console.PrintLine("I cannot read that file.") = IO.Ok) END
+  END
+RETURN 0
+END main;
+END Main.

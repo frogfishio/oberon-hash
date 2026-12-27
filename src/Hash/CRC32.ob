@@ -1,0 +1,77 @@
+(*! Has a file or a message changed by accident? This finds it. Could somebody change it on purpose, or do you want a name for data
+    that nobody can imitate? Then take SHA-256, Crypto.SHA256 in @oberon/crypto. For passwords take neither, but
+    Crypto.Password from there. *)
+(** CRC-32, the checksum of ZIP, gzip and PNG. It finds accidental changes only: anybody can change data so that the checksum stays
+    the same.
+
+    `Of` takes a whole array and `Checksum` a part of one. For data that comes in pieces, call `Update` for each piece and then
+    `Value`; `Resume` goes on from a checksum that you stored. Nothing here needs a heap. For BYTES there is Hash.Managed.
+
+    It is the CRC-32 with the polynomial EDB88320H: the nine characters 123456789 give 0CBF43926H. It is not CRC-32C, and not what the
+    command cksum prints without options. ZIP and gzip store the lowest byte first, PNG the highest. *)
+MODULE Hash.CRC32;
+
+IMPORT I := Hash.Internal;
+
+(** The checksum of the bytes so far. A new State is ready to use and stands for no bytes. It is a plain value: a copy goes on by
+    itself, and nothing has to be closed. Threads need a State each. *)
+TYPE State* = RECORD checksum: INTEGER END;
+
+(** Start again with no bytes. A new State does not need it. *)
+PROCEDURE Reset*(VAR s: State);
+BEGIN s.checksum := 0
+END Reset;
+
+(** Add `count` bytes of `src`, from `src[start]` on. How you divide the data makes no difference to the result.
+    FALSE if that part is not inside `src`; then `s` is unchanged. An empty part is allowed. *)
+PROCEDURE Update*(VAR s: State; src: ARRAY OF BYTE; start, count: INTEGER): BOOLEAN;
+VAR ok: BOOLEAN; crc, i, stop: INTEGER;
+BEGIN
+  ok := (start >= 0) & (start <= LEN(src)) & (count >= 0) & (count <= LEN(src) - start);
+  IF ok THEN
+    crc := I.Mask - s.checksum; i := start; stop := start + count;
+    WHILE stop - i >= I.Together DO
+      crc := I.Eight(crc, src[i] + src[i + 1] * 100H + src[i + 2] * 10000H + src[i + 3] * 1000000H,
+                         src[i + 4], src[i + 5], src[i + 6], src[i + 7]);
+      INC(i, I.Together)
+    END;
+    WHILE i < stop DO crc := I.One(crc, src[i]); INC(i) END;
+    s.checksum := I.Mask - crc
+  END
+RETURN ok
+END Update;
+
+(** The checksum of all bytes so far, from 0 to 4294967295. It is 0 for no bytes. You can go on with Update afterwards. *)
+PROCEDURE Value*(s: State): INTEGER;
+RETURN s.checksum
+END Value;
+
+(** Go on from a checksum that Value gave before, for example one that was stored: the opposite of Value. The bytes themselves are not
+    needed. FALSE if `value` is not from 0 to 4294967295; then `s` is unchanged. *)
+PROCEDURE Resume*(VAR s: State; value: INTEGER): BOOLEAN;
+VAR ok: BOOLEAN;
+BEGIN
+  ok := (value >= 0) & (value <= I.Mask);
+  IF ok THEN s.checksum := value END
+RETURN ok
+END Resume;
+
+(** The checksum of `count` bytes of `src`, from `src[start]` on, as a number from 0 to 4294967295.
+    FALSE if that part is not inside `src`; then `value` is unchanged. *)
+PROCEDURE Checksum*(src: ARRAY OF BYTE; start, count: INTEGER; VAR value: INTEGER): BOOLEAN;
+VAR s: State; ok: BOOLEAN;
+BEGIN
+  ok := Update(s, src, start, count);
+  IF ok THEN value := Value(s) END
+RETURN ok
+END Checksum;
+
+(** The checksum of a whole array, as a number from 0 to 4294967295. For a constant text write `Of("name"::bytes)`.
+    If only a part of the array holds data, take Checksum. *)
+PROCEDURE Of*(data: ARRAY OF BYTE): INTEGER;
+VAR s: State;
+BEGIN ASSERT(Update(s, data, 0, LEN(data)))
+RETURN Value(s)
+END Of;
+
+END Hash.CRC32.

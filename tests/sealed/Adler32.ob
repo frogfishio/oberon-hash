@@ -1,0 +1,10 @@
+MODULE Main;
+(* The compiler must refuse this: nobody but Hash.Adler32 writes into a State. *)
+IMPORT Hash.Adler32;
+
+PROCEDURE main(): INTEGER;
+VAR s: Adler32.State;
+BEGIN s.b := -5
+RETURN 0
+END main;
+END Main.

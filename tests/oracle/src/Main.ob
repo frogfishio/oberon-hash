@@ -1,0 +1,73 @@
+MODULE Main;
+(* Compares the library with the answers of other programs and with a second implementation on seeded bytes.
+   Without arguments it checks both. With SEED COUNT it makes that many inputs of its own. *)
+IMPORT C := Hash.CRC32, A := Hash.Adler32, H := Hash.Managed, Cases, Reference, IO, Console := IO.Console, Text, Process, Random, Managed := Bytes.Managed, Bytes;
+
+CONST Largest = 9000;
+VAR data: ARRAY Largest + 16 OF BYTE;
+
+PROCEDURE Frozen(src: ARRAY OF BYTE; start, count: INTEGER): BYTES;
+VAR part: Bytes.Range; b: BYTES;
+BEGIN part.start := start; part.count := count; ASSERT(Managed.FreezeRange(src, LEN(src), part, b) = Managed.Ok)
+RETURN b
+END Frozen;
+
+PROCEDURE Case(src: ARRAY OF BYTE; count, crc, withHeader: INTEGER);
+VAR c, a: INTEGER; s: A.State; whole: BYTES;
+BEGIN
+  ASSERT(C.Checksum(src, 0, count, c)); ASSERT(c = crc);
+  H.UpdateAdler32(s, Text.Encode("blob " + Text.FromInt(count)) + BYTES("\u{0}"::bytes));
+  ASSERT(A.Update(s, src, 0, count)); ASSERT(A.Value(s) = withHeader);
+  whole := Frozen(src, 0, count); ASSERT(H.CRC32(whole) = crc);
+  ASSERT(A.Checksum(src, 0, count, a)); ASSERT(H.Adler32(whole) = a);
+  IF count = LEN(src) THEN ASSERT((C.Of(src) = crc) & (A.Of(src) = a)) END
+END Case;
+
+PROCEDURE Pick(VAR r: Random.State; bound: INTEGER): INTEGER;
+VAR n: INTEGER;
+BEGIN ASSERT(Random.Below(r, bound, n))
+RETURN n
+END Pick;
+
+PROCEDURE Compare(seed, count: INTEGER);
+VAR r: Random.State; c: C.State; a: A.State; i, k, size, start, at, n, kind, crc, adler, value: INTEGER;
+BEGIN
+  Random.Seed(r, seed);
+  FOR i := 1 TO count DO
+    size := Pick(r, 70); IF Pick(r, 8) = 0 THEN size := Pick(r, Largest + 1) END;
+    start := Pick(r, 17); kind := Pick(r, 4);
+    FOR k := 0 TO size + 15 DO
+      data[k] := Pick(r, 256);
+      IF kind = 0 THEN data[k] := 255 ELSIF kind = 1 THEN data[k] := 255 * Pick(r, 2) END
+    END;
+    crc := Reference.CRC32(data, start, size); adler := Reference.Adler32(data, start, size);
+    ASSERT(C.Checksum(data, start, size, value)); ASSERT(value = crc);
+    ASSERT(A.Checksum(data, start, size, value)); ASSERT(value = adler);
+    ASSERT(H.CRC32(Frozen(data, start, size)) = crc);
+    ASSERT(H.Adler32(Frozen(data, start, size)) = adler);
+    C.Reset(c); A.Reset(a); at := 0;
+    WHILE at < size DO
+      n := Pick(r, 24); IF Pick(r, 6) = 0 THEN n := Pick(r, 2000) END;
+      IF n > size - at THEN n := size - at END;
+      IF Pick(r, 3) = 0 THEN H.UpdateCRC32(c, Frozen(data, start + at, n)); H.UpdateAdler32(a, Frozen(data, start + at, n))
+      ELSE ASSERT(C.Update(c, data, start + at, n) & A.Update(a, data, start + at, n)) END;
+      INC(at, n)
+    END;
+    ASSERT(C.Value(c) = crc); ASSERT(A.Value(a) = adler)
+  END;
+  ASSERT(Console.PrintLine(Text.FromInt(count) + " inputs have the same sums") = IO.Ok)
+END Compare;
+
+PROCEDURE Argument(i, default: INTEGER): INTEGER;
+VAR s: STRING; bad: INTEGER;
+BEGIN IF Process.Argument(i, s) = Process.Ok THEN ASSERT(Text.ParseInt(s, default, bad) = 0) END
+RETURN default
+END Argument;
+
+PROCEDURE main(): INTEGER;
+BEGIN
+  IF Argument(1, 0) = 0 THEN Cases.All(Case) END;
+  Compare(Argument(0, 20261227), Argument(1, 1000))
+RETURN 0
+END main;
+END Main.

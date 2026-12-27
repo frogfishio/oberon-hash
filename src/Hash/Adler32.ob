@@ -1,0 +1,75 @@
+(*! Do you read or write zlib data? Then you need this one. If you may choose the checksum yourself, take Hash.CRC32: for less than a
+    hundred bytes Adler-32 cannot even use all of its 32 bits. *)
+(** Adler-32, the checksum of zlib. It finds accidental changes only: anybody can change data so that the checksum stays the same.
+    To protect data, take Crypto.SHA256 in @oberon/crypto.
+
+    `Of` takes a whole array and `Checksum` a part of one. For data that comes in pieces, call `Update` for each piece and then
+    `Value`; `Resume` goes on from a checksum that you stored. Nothing here needs a heap. For BYTES there is Hash.Managed.
+
+    The nine characters 123456789 give 91E01DEH. zlib stores the highest byte first. *)
+MODULE Hash.Adler32;
+
+IMPORT I := Hash.Internal;
+
+(** The checksum of the bytes so far. A new State is ready to use and stands for no bytes. It is a plain value: a copy goes on by
+    itself, and nothing has to be closed. Threads need a State each. *)
+TYPE State* = RECORD delta, b: INTEGER END;   (* a is delta + 1, so a new State is right *)
+
+(** Start again with no bytes. A new State does not need it. *)
+PROCEDURE Reset*(VAR s: State);
+BEGIN s.delta := 0; s.b := 0
+END Reset;
+
+(** Add `count` bytes of `src`, from `src[start]` on. How you divide the data makes no difference to the result.
+    FALSE if that part is not inside `src`; then `s` is unchanged. An empty part is allowed. *)
+PROCEDURE Update*(VAR s: State; src: ARRAY OF BYTE; start, count: INTEGER): BOOLEAN;
+VAR ok: BOOLEAN; a, b, i, stop: INTEGER;
+BEGIN
+  ok := (start >= 0) & (start <= LEN(src)) & (count >= 0) & (count <= LEN(src) - start);
+  IF ok THEN
+    (* a is one more than the sum of the bytes, b the sum of every a so far *)
+    a := s.delta + 1; b := s.b; i := start; stop := start + count;
+    WHILE i < stop DO                             (* both stay below Base, so taking it off once is the modulo *)
+      INC(a, src[i]); IF a >= I.Base THEN DEC(a, I.Base) END;
+      INC(b, a); IF b >= I.Base THEN DEC(b, I.Base) END;
+      INC(i)
+    END;
+    s.delta := a - 1; s.b := b
+  END
+RETURN ok
+END Update;
+
+(** The checksum of all bytes so far, from 0 to 4294967295. It is 1 for no bytes. You can go on with Update afterwards. *)
+PROCEDURE Value*(s: State): INTEGER;
+RETURN s.b * 65536 + (s.delta + 1)
+END Value;
+
+(** Go on from a checksum that Value gave before, for example one that was stored: the opposite of Value. The bytes themselves are not
+    needed. FALSE if `value` cannot be an Adler-32, because one of its halves is 65521 or more; then `s` is unchanged. *)
+PROCEDURE Resume*(VAR s: State; value: INTEGER): BOOLEAN;
+VAR a, b: INTEGER; ok: BOOLEAN;
+BEGIN
+  a := value MOD 65536; b := value DIV 65536; ok := (a < I.Base) & (b >= 0) & (b < I.Base);
+  IF ok THEN s.delta := a - 1; s.b := b END
+RETURN ok
+END Resume;
+
+(** The checksum of `count` bytes of `src`, from `src[start]` on, as a number from 0 to 4294967295.
+    FALSE if that part is not inside `src`; then `value` is unchanged. *)
+PROCEDURE Checksum*(src: ARRAY OF BYTE; start, count: INTEGER; VAR value: INTEGER): BOOLEAN;
+VAR s: State; ok: BOOLEAN;
+BEGIN
+  ok := Update(s, src, start, count);
+  IF ok THEN value := Value(s) END
+RETURN ok
+END Checksum;
+
+(** The checksum of a whole array, as a number from 0 to 4294967295. For a constant text write `Of("name"::bytes)`.
+    If only a part of the array holds data, take Checksum. *)
+PROCEDURE Of*(data: ARRAY OF BYTE): INTEGER;
+VAR s: State;
+BEGIN ASSERT(Update(s, data, 0, LEN(data)))
+RETURN Value(s)
+END Of;
+
+END Hash.Adler32.

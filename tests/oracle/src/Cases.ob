@@ -1,0 +1,20 @@
+MODULE Cases;
+(* Answers of other programs, from macOS 27.0.1: the CRC-32 is that of `cksum -o 3 < FILE`. The Adler-32 is the last four
+   bytes of the zlib stream that Git 2.54.0 keeps for the file, `git hash-object -w FILE`. Git puts "blob", a blank, the
+   length and a zero byte in front, so that sum is of the header and the file. *)
+TYPE Check* = PROCEDURE (data: ARRAY OF BYTE; count, crc, withHeader: INTEGER);
+VAR data: ARRAY 100000 OF BYTE;
+
+PROCEDURE All*(check: Check);
+VAR i: INTEGER;
+BEGIN
+  check(""::bytes, 0, 0, 009B001F0H);
+  check("123456789"::bytes, 9, 0CBF43926H, 0249803D6H);
+  check("The quick brown fox jumps over the lazy dog"::bytes, 43, 0414FA339H, 0C4501200H);
+  check(data, LEN(data), 0D411957DH, 0EBA302E1H);
+  FOR i := 0 TO 10239 DO data[i] := i MOD 256 END;
+  check(data, 10240, 0BBCE3B9DH, 07F02EFD4H);
+  FOR i := 0 TO LEN(data) - 1 DO data[i] := 255 END;
+  check(data, LEN(data), 068C6CEC4H, 0798E330CH)
+END All;
+END Cases.
