@@ -1,14 +1,20 @@
+(* SPDX-FileCopyrightText: Copyright (C) Alexander R. Croft *)
+(* SPDX-License-Identifier: MIT *)
 MODULE Hash.Adler32;
 
 (* Store a-1 so a fresh state starts at (1,0). Both sums stay below
    Base after each byte and need at most one subtraction each. *)
-CONST Base = 65521;
-TYPE State* = RECORD delta, b: INTEGER END;
+CONST Base = 65521; (* LIMITS.md#adler-modulus *)
+TYPE
+  (** A copyable streaming checksum state; a zero-initialized state is empty. *)
+  State* = RECORD delta, b: INTEGER END;
 
+(** Discard prior input and restore the empty checksum. *)
 PROCEDURE Reset*(VAR s: State);
 BEGIN s.delta := 0; s.b := 0
 END Reset;
 
+(** Consume the requested byte range; invalid ranges leave the state unchanged. *)
 PROCEDURE Update*(VAR s: State; src: ARRAY OF BYTE; start, count: INTEGER): BOOLEAN;
 VAR ok: BOOLEAN; a, b, i: INTEGER;
 BEGIN
@@ -16,8 +22,8 @@ BEGIN
   IF ok THEN
     a := s.delta + 1; b := s.b; i := start;
     WHILE i < start + count DO
-      INC(a, src[i]); IF a >= Base THEN DEC(a, Base) END;
-      INC(b, a); IF b >= Base THEN DEC(b, Base) END;
+      INC(a, src[i]); IF a >= Base THEN DEC(a, Base) END; (* LIMITS.md#adler-modulus *)
+      INC(b, a); IF b >= Base THEN DEC(b, Base) END; (* LIMITS.md#adler-modulus *)
       INC(i)
     END;
     s.delta := a - 1; s.b := b
@@ -25,10 +31,12 @@ BEGIN
 RETURN ok
 END Update;
 
+(** Return the checksum without changing the state. *)
 PROCEDURE Value*(s: State): INTEGER;
 RETURN s.b * 65536 + (s.delta + 1)
 END Value;
 
+(** Calculate a checksum; invalid ranges leave value unchanged. *)
 PROCEDURE Checksum*(src: ARRAY OF BYTE; start, count: INTEGER; VAR value: INTEGER): BOOLEAN;
 VAR s: State; ok: BOOLEAN;
 BEGIN

@@ -1,14 +1,20 @@
+(* SPDX-FileCopyrightText: Copyright (C) Alexander R. Croft *)
+(* SPDX-License-Identifier: MIT *)
 MODULE Hash.CRC32;
 
 (* CRC-32/ISO-HDLC. Store the complemented remainder so a fresh state
    already yields the empty checksum. Every shift operand is nonnegative. *)
 CONST Mask = 0FFFFFFFFH; Polynomial = 0EDB88320H;
-TYPE State* = RECORD checksum: INTEGER END;
+TYPE
+  (** A copyable streaming checksum state; a zero-initialized state is empty. *)
+  State* = RECORD checksum: INTEGER END;
 
+(** Discard prior input and restore the empty checksum. *)
 PROCEDURE Reset*(VAR s: State);
 BEGIN s.checksum := 0
 END Reset;
 
+(** Consume the requested byte range; invalid ranges leave the state unchanged. *)
 PROCEDURE Update*(VAR s: State; src: ARRAY OF BYTE; start, count: INTEGER): BOOLEAN;
 VAR ok: BOOLEAN; crc, i, bit: INTEGER;
 BEGIN
@@ -18,7 +24,7 @@ BEGIN
     i := start;
     WHILE i < start + count DO
       crc := ORD(BITS(crc) / BITS(src[i]));
-      FOR bit := 0 TO 7 DO
+      FOR bit := 0 TO 7 DO (* LIMITS.md#crc-byte-bits *)
         IF ODD(crc) THEN crc := ORD(BITS(ASR(crc, 1)) / BITS(Polynomial))
         ELSE crc := ASR(crc, 1)
         END
@@ -30,10 +36,12 @@ BEGIN
 RETURN ok
 END Update;
 
+(** Return the checksum without changing the state. *)
 PROCEDURE Value*(s: State): INTEGER;
 RETURN s.checksum
 END Value;
 
+(** Calculate a checksum; invalid ranges leave value unchanged. *)
 PROCEDURE Checksum*(src: ARRAY OF BYTE; start, count: INTEGER; VAR value: INTEGER): BOOLEAN;
 VAR s: State; ok: BOOLEAN;
 BEGIN

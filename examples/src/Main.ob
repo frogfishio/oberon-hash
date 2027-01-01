@@ -1,0 +1,44 @@
+(* SPDX-FileCopyrightText: Copyright (C) Alexander R. Croft *)
+(* SPDX-License-Identifier: MIT *)
+MODULE Main;
+IMPORT C := Hash.CRC32, A := Hash.Adler32, IO, Console := IO.Console, Bytes;
+
+(* Format a 32-bit checksum as eight uppercase hexadecimal bytes. *)
+PROCEDURE Hex(value: INTEGER; VAR out: ARRAY OF BYTE; start: INTEGER);
+VAR i, digit: INTEGER;
+BEGIN
+  FOR i := 7 TO 0 BY -1 DO
+    digit := value MOD 16; value := value DIV 16;
+    IF digit < 10 THEN out[start + i] := 48 + digit ELSE out[start + i] := 55 + digit END
+  END
+END Hex;
+
+PROCEDURE main(): INTEGER;
+VAR data: ARRAY 9 OF BYTE; scratch: ARRAY 4 OF BYTE; output: ARRAY 37 OF BYTE;
+    template: ARRAY 38 OF CHAR;
+    part: Bytes.Range; c: C.State; a: A.State; crc, adler, i, pos, n, sent, status: INTEGER;
+BEGIN
+  status := 0;
+  FOR i := 0 TO 8 DO data[i] := 49 + i END;
+  IF ~C.Checksum(data, 0, 9, crc) OR ~A.Checksum(data, 0, 9, adler) THEN status := 1 END;
+  C.Reset(c); A.Reset(a); pos := 0;
+  WHILE pos < LEN(data) DO
+    n := LEN(scratch); IF n > LEN(data) - pos THEN n := LEN(data) - pos END;
+    FOR i := 0 TO n - 1 DO scratch[i] := data[pos + i] END;
+    IF ~C.Update(c, scratch, 0, n) OR ~A.Update(a, scratch, 0, n) THEN status := 2 END;
+    (* Reuse the input buffer immediately after each update. *)
+    FOR i := 0 TO LEN(scratch) - 1 DO scratch[i] := 0 END;
+    INC(pos, n)
+  END;
+  IF (crc # 0CBF43926H) OR (adler # 091E01DEH) OR
+     (C.Value(c) # crc) OR (A.Value(a) # adler) THEN status := 3 END;
+  IF status = 0 THEN
+    template := "CRC-32: 00000000; Adler-32: 00000000\n";
+    FOR i := 0 TO LEN(output) - 1 DO output[i] := ORD(template[i]) END;
+    Hex(crc, output, 8); Hex(adler, output, 28);
+    part.start := 0; part.count := LEN(output);
+    IF (Console.WriteAllRange(Console.Stdout, output, part, sent) # IO.Ok) OR (sent # LEN(output)) THEN status := 4 END
+  END;
+  RETURN status
+END main;
+END Main.

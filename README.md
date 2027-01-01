@@ -5,13 +5,16 @@ detection. Use `Hash.CRC32` for CRC-32/ISO-HDLC or `Hash.Adler32` for
 Adler-32. Neither authenticates input. Both use constant storage, linear
 time and no allocation, host operations or module-level mutable state.
 
-## Consumer example
+## Getting started
 
 Version 0.1.0 has no dependencies and is licensed under MIT; see
 [LICENSE](LICENSE). For a package available on the public registry, create a
-consumer from an empty directory on Linux x86-64.
+consumer from an empty directory. The commands below use a Unix shell.
 
 ```sh
+curl -fsSL https://get.gritpack.org/install/gritpack | sh
+export PATH="$HOME/.frogfish/gritpack/bin:$PATH"
+gritpack install oberon
 mkdir src
 cat > gritpack.toml <<'TOML'
 [package]
@@ -22,6 +25,7 @@ encoding = "source/utf8"
 files = ["src/**"]
 TOML
 gritpack add @oberon/hash '=0.1.0'
+gritpack add @oberon/stdlib '=1.0.0'
 gritpack verify
 ```
 
@@ -29,12 +33,25 @@ Save this as `src/Main.ob`. The first two calls compute both checksums.
 The loop models a reader that reuses a four-byte buffer for each block.
 
 ```oberon
+(* SPDX-FileCopyrightText: Copyright (C) Alexander R. Croft *)
+(* SPDX-License-Identifier: MIT *)
 MODULE Main;
-IMPORT C := Hash.CRC32, A := Hash.Adler32;
+IMPORT C := Hash.CRC32, A := Hash.Adler32, IO, Console := IO.Console, Bytes;
+
+(* Format a 32-bit checksum as eight uppercase hexadecimal bytes. *)
+PROCEDURE Hex(value: INTEGER; VAR out: ARRAY OF BYTE; start: INTEGER);
+VAR i, digit: INTEGER;
+BEGIN
+  FOR i := 7 TO 0 BY -1 DO
+    digit := value MOD 16; value := value DIV 16;
+    IF digit < 10 THEN out[start + i] := 48 + digit ELSE out[start + i] := 55 + digit END
+  END
+END Hex;
 
 PROCEDURE main(): INTEGER;
-VAR data: ARRAY 9 OF BYTE; scratch: ARRAY 4 OF BYTE;
-    c: C.State; a: A.State; crc, adler, i, pos, n, status: INTEGER;
+VAR data: ARRAY 9 OF BYTE; scratch: ARRAY 4 OF BYTE; output: ARRAY 37 OF BYTE;
+    template: ARRAY 38 OF CHAR;
+    part: Bytes.Range; c: C.State; a: A.State; crc, adler, i, pos, n, sent, status: INTEGER;
 BEGIN
   status := 0;
   FOR i := 0 TO 8 DO data[i] := 49 + i END;
@@ -50,15 +67,27 @@ BEGIN
   END;
   IF (crc # 0CBF43926H) OR (adler # 091E01DEH) OR
      (C.Value(c) # crc) OR (A.Value(a) # adler) THEN status := 3 END;
+  IF status = 0 THEN
+    template := "CRC-32: 00000000; Adler-32: 00000000\n";
+    FOR i := 0 TO LEN(output) - 1 DO output[i] := ORD(template[i]) END;
+    Hex(crc, output, 8); Hex(adler, output, 28);
+    part.start := 0; part.count := LEN(output);
+    IF (Console.WriteAllRange(Console.Stdout, output, part, sent) # IO.Ok) OR (sent # LEN(output)) THEN status := 4 END
+  END;
   RETURN status
 END main;
 END Main.
 ```
 
-Run `oberon build . -O --heap none -o demo` then `./demo`. Success is silent
-with exit code zero. Keep the generated consumer lock and restore it with
+Run `oberon run`. It prints:
+
+```text
+CRC-32: CBF43926; Adler-32: 091E01DE
+```
+
+It exits with code zero. Keep the generated consumer lock and restore it with
 `gritpack sync --frozen` and `gritpack verify`. The library itself has no
-dependency lock. The capsule contains its modules, manifest, README and license.
+dependency lock. The package contains its modules, manifest, README, limits and license.
 
 ## Public API
 
@@ -98,67 +127,31 @@ and final masks. It processes bits directly without a lookup table.
 Adler-32 starts at (1, 0) and reduces both sums modulo 65521 after each byte.
 The encoded result has the second sum in the high 16 bits.
 
-### Checking a source checkout
+## What it costs
 
-Use Bosun 0.1.9+build-650 (Captain tasks), Gritpack 1.2.91+build-1356,
-Linux coreutils, grep, awk, sed and Oberon 1.0.0+build-371. The compiler
-SHA-256 is `1ad0fb64d32d69ad56d1055f87935aae6462aa99c4d7b04912b751e0f1f65c1f`.
-Use a fresh, existing absolute scratch directory for every invocation.
-Run one command per resource-gate unit on Victus.
+Both algorithms use constant state and process each byte once; CRC-32 works
+through eight bits per byte. The benchmark computes both on 1 MB blocks. Its
+provisional target is 1 MB/s and 4 MB of memory, pending measurement. After
+setting up the checkout as below, run `oberon run --release --member benchmarks/check -- 40`.
 
-```sh
-bosun list --json
-bosun check
-bosun test compiler="$(command -v oberon)" scratch="$(mktemp -d)" profile=debug
-bosun mutate compiler="$(command -v oberon)" scratch="$(mktemp -d)" profile=debug fault=crc
-```
+## Running the tests
 
-Check packs the manifest and sources. Test builds a disposable two-member
-workspace. Repeat with `profile=optimized` (-O) and `profile=heap-free`
-(-O --heap none). Mutate deliberately fails the task. Require the final
-client step to exit 41 for `crc` (digits), 42 for `adler` (FF) or 43 for
-`bad` (output on refusal), between passing test runs. A build error proves
-nothing. Inspect the report under .bosun and remove each scratch directory
-after collecting evidence. Tools need local execution, project read access
-and writable .bosun, temporary and scratch storage. No registry is needed
-for these tasks. The historical Python runner and evidence remain archived.
-
-Known vectors were cross-checked
-with Python zlib. Cases include every partition of ASCII `123456789`,
-all byte values, repeated bytes, state copies, source reuse and invalid
-intervals with extreme INTEGER values.
-
-| Bytes | CRC-32 hex | Adler-32 hex |
-|---|---|---|
-| Empty | 00000000 | 00000001 |
-| ASCII 123456789 | CBF43926 | 091E01DE |
-| 0 through 255 | 29058C73 | ADF67F81 |
-| 8192 copies of 255 | B4293435 | F4A3E1D2 |
-
-### Local staged hub
-
-For a separately prepared local hub, append `--hub "$hub" --ca "$ca"` to
-both `gritpack add` and `gritpack sync --frozen`. Set `hub` to the local hub
-address and `ca` to its CA file. These local checks do not establish public
-registry availability.
-
-### Staged installation check
-
-With a read-only loopback hub already serving the candidate capsule and a CA
-file, run `bosun check` first to create `.bosun/hash.capsule`. Use an existing
-fresh absolute scratch directory, an absolute compiler path,
-an absolute CA path, and `hub=127.0.0.1:PORT`. Set `path` to a PATH containing
-Gritpack and required system tools. Run these as separate gate units, using
-the same arguments and scratch directory for both:
+With Oberon installed as above:
 
 ```sh
-bosun install compiler="$compiler" scratch="$scratch" hub="$hub" ca="$ca" path="$PATH"
-bosun restore compiler="$compiler" scratch="$scratch" hub="$hub" ca="$ca" path="$PATH"
+git clone https://github.com/frogfishio/oberon-hash
+cd oberon-hash
+gritpack sync
+oberon run --member tests
 ```
 
-The first task creates a consumer, installs and checks the README example;
-the second copies its lock into a separate fresh consumer, restores with
-empty caches and repeats it. A restore cannot reuse the same scratch directory
-a second time.
-Both compare the capsule digest with the lock and installed files with this
-checkout. These tasks require a separately prepared hub and do not publish.
+No output and exit status zero mean the tests passed. The tests cover known
+vectors, partitions, state copies, source reuse and invalid ranges.
+
+## Learn more
+
+[oberonlang.org](https://oberonlang.org) has the language reference.
+
+## Licence
+
+[MIT](LICENSE). Copyright (c) 2026 Alexander R. Croft. Published by Frogfish LLC.

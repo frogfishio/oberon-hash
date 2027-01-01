@@ -1,0 +1,23 @@
+(* SPDX-FileCopyrightText: Copyright (C) Alexander R. Croft *)
+(* SPDX-License-Identifier: MIT *)
+MODULE Main;
+IMPORT CRC := Hash.CRC32, Adler := Hash.Adler32, Process, Text;
+CONST Block = 1000000;
+VAR data: ARRAY Block OF BYTE;
+
+PROCEDURE main(): INTEGER;
+VAR arg: STRING; n, at, i, j: INTEGER; c: CRC.State; a: Adler.State;
+BEGIN
+  ASSERT(Process.Argument(0, arg) = Process.Ok);
+  ASSERT(Text.ParseInt(arg, n, at) = 0);
+  ASSERT(n > 0);
+  FOR i := 0 TO Block - 1 DO data[i] := i MOD 256 END;
+  CRC.Reset(c); Adler.Reset(a);
+  FOR j := 1 TO n DO
+    ASSERT(CRC.Update(c, data, 0, Block));
+    ASSERT(Adler.Update(a, data, 0, Block))
+  END;
+  ASSERT((CRC.Value(c) >= 0) & (Adler.Value(a) > 0));
+  RETURN 0
+END main;
+END Main.

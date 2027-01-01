@@ -30,11 +30,8 @@ PROCEDURE WriteBE*(s: State; VAR dst: ARRAY OF BYTE; start: INTEGER): BOOLEAN;
 - [ ] Keep the existing direct polynomial implementation as a reference. Benchmark a bounded lookup table in a separate candidate on short, 4 KiB and 1 MiB inputs. Record instruction and storage costs. Retain state copy semantics, checked INTEGER behavior and heap-free execution.
 - [ ] Add a named CRC32C variant only for a demonstrated consumer. Use a distinct module and State so a CRC-32 prefix cannot accidentally continue as CRC32C. Keep suitability and polynomial identity explicit.
 
-## Acceptance
+## Pattern review
 
-- [x] Verify the existing client, expanded checks, runner parity and isolated installation on published build 371.
-- [x] Use the approved published build 371 as the downstream baseline; one compiler suffices.
-- [x] Apply the approved MIT license.
-- [x] Coordinate the shared runner switch and archive the previous tests/check.py after selection and failure checks.
-- [x] Repack and verify clean installation and frozen restore of the licensed candidate using a local fixture.
+The streaming checksum state follows the handbook’s preflight-and-commit rule: validate the caller’s live slice before changing a state or checksum output. `AdlerBoundary` in the public client checks a copied state, reset isolation, an exact modulus boundary and retry after an invalid slice. A copy retains no input buffer. No new handbook entry is proposed.
+
 - [ ] For the proposed wire helpers expect CRC bytes 26 39 F4 CB and Adler bytes 09 1E 01 DE at offset one with both guard bytes intact. A three-byte destination and maximum INTEGER start must fail atomically. Compare independent Python zlib results on all byte values and irregular repeated chunks.

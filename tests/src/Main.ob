@@ -1,3 +1,5 @@
+(* SPDX-FileCopyrightText: Copyright (C) Alexander R. Croft *)
+(* SPDX-License-Identifier: MIT *)
 MODULE Main;
 IMPORT C := Hash.CRC32, A := Hash.Adler32;
 
@@ -86,6 +88,22 @@ BEGIN
   ASSERT((C.Value(c) = crc) & (A.Value(a) = adler))
 END Branch;
 
+(* The sum reaches exactly 65521: the low Adler residue becomes zero. *)
+PROCEDURE AdlerBoundary;
+VAR input: ARRAY 258 OF BYTE; a, copy: A.State; value, i: INTEGER;
+BEGIN
+  FOR i := 0 TO 255 DO input[i] := 255 END; input[256] := 240; input[257] := 1;
+  ASSERT(A.Update(a, input, 0, 128)); ASSERT(A.Update(a, input, 128, 128));
+  ASSERT(A.Value(a) = 0800FF01H);
+  ASSERT(A.Update(a, input, 256, 1)); ASSERT(A.Value(a) = 08000000H);
+  copy := a; A.Reset(a); ASSERT(A.Value(a) = 1);
+  ASSERT(A.Update(copy, input, 257, 1)); ASSERT(A.Value(copy) = 08010001H);
+  ASSERT(A.Value(a) = 1);
+  value := 123; ASSERT(~A.Checksum(input, 258, 1, value) & (value = 123));
+  ASSERT(~A.Update(copy, input, -1, 1)); ASSERT(A.Value(copy) = 08010001H);
+  ASSERT(A.Update(a, input, 0, 257)); ASSERT(A.Value(a) = 08000000H)
+END AdlerBoundary;
+
 PROCEDURE main(): INTEGER;
 VAR data: ARRAY 8192 OF BYTE; guarded: ARRAY 258 OF BYTE; i, value, status, n: INTEGER; c: C.State; a: A.State;
 BEGIN
@@ -97,7 +115,7 @@ BEGIN
   FOR i := 0 TO 8191 DO data[i] := 255 END;
   IF ~A.Checksum(data, 0, 8192, value) OR (value # 0F4A3E1D2H) THEN status := 42 END;
   IF status = 0 THEN
-    Digits;
+    AdlerBoundary; Digits;
     (* zlib pairs for each prefix alone, with X and with Y. *)
     Branch(0, 000000000H, 000000001H, 0B7B2364BH, 000590059H, 0C0B506DDH, 0005A005AH);
     Branch(1, 083DCEFB7H, 000320032H, 0E234CC8BH, 000BC008AH, 09533FC1DH, 000BD008BH);

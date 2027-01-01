@@ -1,25 +1,186 @@
 {
   "format": "oberon.bar/1",
   "promises": [
-    { "id": "CRC32", "statement": "Gives the standard CRC-32, however the bytes are divided between calls.",
-      "clients": ["self"], "faults": ["polynomial", "carry"] },
-    { "id": "ADLER32", "statement": "Gives the standard Adler-32, however the bytes are divided between calls.",
-      "clients": ["self"], "faults": ["adler"] },
-    { "id": "REFUSE", "statement": "Refuses a range outside the array and changes neither the state nor the result.",
-      "clients": ["self"], "faults": ["bad"] }
+    {
+      "id": "CRC32",
+      "statement": "Gives the standard CRC-32, however the bytes are divided between calls.",
+      "clients": [
+        "self"
+      ],
+      "faults": [
+        "polynomial",
+        "carry"
+      ]
+    },
+    {
+      "id": "ADLER32",
+      "statement": "Gives the standard Adler-32, however the bytes are divided between calls.",
+      "clients": [
+        "self"
+      ],
+      "faults": [
+        "adler",
+        "adler-boundary"
+      ]
+    },
+    {
+      "id": "REFUSE",
+      "statement": "Refuses a range outside the array and changes neither the state nor the result.",
+      "clients": [
+        "self"
+      ],
+      "faults": [
+        "bad",
+        "adler-checksum-refusal",
+        "adler-update-refusal"
+      ]
+    },
+    {
+      "id": "COPY",
+      "statement": "Copying a streaming state creates an independent continuation, and Reset restores only the selected state to its empty checksum.",
+      "clients": [
+        "self"
+      ],
+      "faults": [
+        "adler-reset"
+      ]
+    }
   ],
   "clients": [
-    { "id": "self", "package": "tests", "profiles": ["debug", "optimized", "heap-free", "debug-heap-free"] }
+    {
+      "id": "self",
+      "package": "tests",
+      "profiles": [
+        "debug",
+        "optimized",
+        "heap-free",
+        "debug-heap-free"
+      ]
+    }
   ],
   "faults": [
-    { "id": "polynomial", "file": "src/Hash/CRC32.ob", "client": "self",
-      "old": "0EDB88320H", "new": "0EDB88321H", "caught": {"exit": 41} },
-    { "id": "carry", "file": "src/Hash/CRC32.ob", "client": "self",
-      "old": "crc := Mask - s.checksum;", "new": "crc := Mask;", "caught": {"at": "ASSERT((C.Value(c) = crc) & (A.Value(a) = adler));"} },
-    { "id": "adler", "file": "src/Hash/Adler32.ob", "client": "self",
-      "old": "65521", "new": "65519", "caught": {"exit": 42} },
-    { "id": "bad", "file": "src/Hash/CRC32.ob", "client": "self",
-      "old": "IF ok THEN value := Value(s) END", "new": "IF ok THEN value := Value(s) ELSE value := 0 END", "caught": {"exit": 43} }
+    {
+      "id": "polynomial",
+      "file": "src/Hash/CRC32.ob",
+      "client": "self",
+      "old": "0EDB88320H",
+      "new": "0EDB88321H",
+      "caught": {
+        "exit": 41
+      }
+    },
+    {
+      "id": "carry",
+      "file": "src/Hash/CRC32.ob",
+      "client": "self",
+      "old": "crc := Mask - s.checksum;",
+      "new": "crc := Mask;",
+      "caught": {
+        "at": "ASSERT((C.Value(c) = crc) & (A.Value(a) = adler));"
+      }
+    },
+    {
+      "id": "adler",
+      "file": "src/Hash/Adler32.ob",
+      "client": "self",
+      "old": "65521",
+      "new": "65519",
+      "caught": {
+        "exit": 42
+      }
+    },
+    {
+      "id": "bad",
+      "file": "src/Hash/CRC32.ob",
+      "client": "self",
+      "old": "IF ok THEN value := Value(s) END",
+      "new": "IF ok THEN value := Value(s) ELSE value := 0 END",
+      "caught": {
+        "exit": 43
+      }
+    },
+    {
+      "id": "adler-reset",
+      "file": "src/Hash/Adler32.ob",
+      "client": "self",
+      "old": "BEGIN s.delta := 0; s.b := 0",
+      "new": "BEGIN s.delta := 0",
+      "caught": {
+        "at": "copy := a; A.Reset(a); ASSERT(A.Value(a) = 1);"
+      }
+    },
+    {
+      "id": "adler-boundary",
+      "file": "src/Hash/Adler32.ob",
+      "client": "self",
+      "old": "IF a >= Base THEN DEC(a, Base) END",
+      "new": "IF a > Base THEN DEC(a, Base) END",
+      "caught": {
+        "at": "ASSERT(A.Update(a, input, 256, 1)); ASSERT(A.Value(a) = 08000000H);"
+      }
+    },
+    {
+      "id": "adler-checksum-refusal",
+      "file": "src/Hash/Adler32.ob",
+      "client": "self",
+      "old": "IF ok THEN value := Value(s) END",
+      "new": "IF ok THEN value := Value(s) ELSE value := 0 END",
+      "caught": {
+        "at": "value := 123; ASSERT(~A.Checksum(input, 258, 1, value) & (value = 123));"
+      }
+    },
+    {
+      "id": "adler-update-refusal",
+      "file": "src/Hash/Adler32.ob",
+      "client": "self",
+      "old": "IF ok THEN\n    a := s.delta + 1",
+      "new": "IF ~ok THEN s.b := 0 END;\n  IF ok THEN\n    a := s.delta + 1",
+      "caught": {
+        "at": "ASSERT(~A.Update(copy, input, -1, 1)); ASSERT(A.Value(copy) = 08010001H);"
+      }
+    }
   ],
-  "example": { "package": "examples", "main": "examples/Main.ob", "profile": "heap-free" }
+  "example": {
+    "package": "examples",
+    "main": "examples/src/Main.ob",
+    "profile": "debug"
+  },
+  "performance": [
+    {
+      "id": "checksums",
+      "statement": "Computes both checksums on at least 1 MB of input per second using at most 4 MB of memory; provisional until measured.",
+      "package": "benchmarks/check",
+      "unit": "MB",
+      "small": 10,
+      "large": 40,
+      "at_least": 1,
+      "memory_kb": 4000
+    }
+  ],
+  "jobs": [
+    {
+      "id": "digits",
+      "ask": "Compute CRC-32 and Adler-32 of ASCII 123456789 and print both in uppercase hexadecimal, separated by a space.",
+      "input": "123456789",
+      "expect": "CBF43926 091E01DE"
+    },
+    {
+      "id": "empty",
+      "ask": "Compute CRC-32 and Adler-32 of empty input and print both as eight uppercase hexadecimal digits separated by a space.",
+      "input": "",
+      "expect": "00000000 00000001"
+    },
+    {
+      "id": "chunks",
+      "ask": "Compute the CRC-32 of ASCII 123456789 by updating a state with 1234 then 56789. Print eight uppercase hexadecimal digits.",
+      "input": "123456789",
+      "expect": "CBF43926"
+    },
+    {
+      "id": "slice",
+      "ask": "A byte array contains ASCII xxHello!yy. Compute CRC-32 and Adler-32 of the six-byte slice beginning at index 2; print both as eight uppercase hexadecimal digits separated by a space.",
+      "input": "xxHello!yy",
+      "expect": "9D2ACC56 07A20216"
+    }
+  ]
 }
